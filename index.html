@@ -1,0 +1,69 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;padding:0;overflow:hidden;background:transparent!important}
+canvas{display:block;background:transparent}
+#debug{position:absolute;top:6px;left:6px;color:#0f0;font:bold 13px monospace;
+background:rgba(0,0,0,.85);padding:8px;border-radius:4px;pointer-events:none;z-index:999}
+</style></head><body><div id="debug">Loading...</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+const DEBUG=false, BRIGHT=true, COL=0xbbbbbb, SIZE=400,
+      ROT_X=0.0, ROT_Y=0.0, MODEL="spider.glb";
+let scene,camera,renderer,pivot,model,mixer,clock;
+const dbg=document.getElementById('debug');
+const log=m=>{console.log(m);dbg.innerText=m;};
+window.setFacing=dir=>{ if(pivot) pivot.scale.x=Math.abs(pivot.scale.x)*(dir>=0?1:-1); };
+
+function init(){
+  if(typeof THREE==='undefined'||typeof THREE.GLTFLoader==='undefined'){log('ERROR: three.js not loaded (no internet?)');return;}
+  clock=new THREE.Clock(); scene=new THREE.Scene();
+  camera=new THREE.PerspectiveCamera(45,1,0.01,1000); camera.position.set(0,2.5,6); camera.lookAt(0,0,0);
+  renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,premultipliedAlpha:true});
+  renderer.setSize(SIZE,SIZE); renderer.setPixelRatio(devicePixelRatio||1);
+  renderer.setClearColor(0x000000,0); document.body.appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xffffff,0x666666,1.0));
+  const key=new THREE.DirectionalLight(0xffffff,1.0); key.position.set(3,8,5); scene.add(key);
+  if(DEBUG){const g=new THREE.GridHelper(10,10,0x444444,0x222222);g.position.y=-1.5;scene.add(g);}
+
+  pivot=new THREE.Group(); scene.add(pivot);
+  log('Loading '+MODEL+' ...');
+  new THREE.GLTFLoader().load(MODEL,function(gltf){
+    model=gltf.scene; let n=0;
+    model.traverse(c=>{
+      if(!c.isMesh) return; n++; c.frustumCulled=false;
+      // *** KEEP the original skinned material (replacing it breaks bones) ***
+      const mats=Array.isArray(c.material)?c.material:[c.material];
+      mats.forEach(mat=>{
+        mat.side=THREE.DoubleSide; mat.transparent=false; mat.opacity=1;
+        if(BRIGHT){                       // only MUTATE color/emissive, never swap material
+          mat.color.set(COL);
+          if(mat.emissive){ mat.emissive.set(COL); mat.emissiveIntensity=1.0; }
+        }
+        mat.needsUpdate=true;
+        if(DEBUG){                        // wireframe child = guaranteed visible fallback
+          c.add(new THREE.LineSegments(new THREE.WireframeGeometry(c.geometry),
+              new THREE.LineBasicMaterial({color:0xffffff})));
+        }
+      });
+    });
+    model.rotation.x=ROT_X; model.rotation.y=ROT_Y; pivot.add(model);
+    if(gltf.animations&&gltf.animations.length){
+      mixer=new THREE.AnimationMixer(model);
+      mixer.clipAction(gltf.animations[0]).play(); mixer.update(0);
+    }
+    pivot.updateMatrixWorld(true);
+    const box=new THREE.Box3().setFromObject(model);
+    const size=box.getSize(new THREE.Vector3());
+    const maxDim=Math.max(size.x,size.y,size.z);
+    const center=box.getCenter(new THREE.Vector3());
+    log('Meshes:'+n+' Size:'+maxDim.toFixed(3)+' Anims:'+(gltf.animations?gltf.animations.length:0));
+    if(isFinite(maxDim)&&maxDim>0){ model.position.sub(center); pivot.scale.setScalar(3.0/maxDim); }
+    if(DEBUG) scene.add(new THREE.BoxHelper(pivot,0x00ff00));
+    else setTimeout(()=>dbg.style.display='none',2000);
+  },undefined,e=>log('ERROR: '+(e&&e.message?e.message:e)));
+  animate();
+}
+function animate(){requestAnimationFrame(animate);const dt=clock.getDelta();if(mixer)mixer.update(dt);renderer.render(scene,camera);}
+window.onload=init;
+</script></body></html>

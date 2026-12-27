@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <style>
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: transparent !important
+    }
+
+    canvas {
+      display: block;
+      background: transparent
+    }
+
+    #debug {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      color: #0f0;
+      font: bold 12px monospace;
+      background: rgba(0, 0, 0, .85);
+      padding: 6px;
+      border-radius: 4px;
+      pointer-events: none;
+      z-index: 999
+    }
+  </style>
+</head>
+
+<body>
+  <div id="debug">Loading...</div>
+  <!-- For offline use, download these two files into web/ and point the src to them -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script>
+    const P = new URLSearchParams(location.search);
+    const MODEL = P.get('model') || '/spider.glb';
+    const SIZE = parseInt(P.get('size')) || 300;
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    // camera tilt: 90 = straight down on the screen, lower = more from the side
+    const TILT = clamp(isNaN(parseFloat(P.get('tilt'))) ? 68 : parseFloat(P.get('tilt')), 20, 90) * Math.PI / 180;
+    const ROT_X = (parseFloat(P.get('rotx')) || 0) * Math.PI / 180;
+    // the model's head points to -Z; -90 deg makes it face +X (heading 0 = screen right)
+    const ROT_Y = (-90 + (parseFloat(P.get('roty')) || 0)) * Math.PI / 180;
+    const LIFT = isNaN(parseFloat(P.get('lift'))) ? 1.15 : parseFloat(P.get('lift')); // >1 brightens the texture
+    const SHADOW = P.get('shadow') !== '0';       // shadow=0 turns the contact shadow off
+    let texInfo = '';
+    const DIST = 7.5, FOV = 45, UNITS = 3.2;   // camera distance, fov, spider size in world units
+    const STANCE_PER_SIZE = 1.24;              // walk clip ground speed in spider-sizes per second (measured)
+    const FADE = 0.25, DEBUG = false;
+
+    let scene, camera, renderer, pivot, model, mixer, clock, shadow;
+    let fitScale = 1, actions = {}, current = null, pending = null;
+    let heading = 0, targetHeading = 0, headingInit = false;
+    let speed = 0, targetSpeed = 0, timeScale = 1;
+    const dbg = document.getElementById('debug');
+    const log = m => { console.log(m); dbg.innerText = m; };
+    const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+    function findAction(name) {
+      const keys = Object.keys(actions);
+      const k = keys.find(k => k === name) || keys.find(k => k.includes(name));
+      return k ? actions[k] : null;
+    }
+    function play(name) {
+      const next = findAction(name);
+      if (!next) { console.warn('no clip for', name, Object.keys(actions)); return; }
+      if (next === current) return;
+      next.reset().setEffectiveWeight(1).play();
+      if (current) current.crossFadeTo(next, FADE, false);
+      current = next;
+    }
+
+    // API used by main.py. heading: radians, 0 = screen right, +90deg = screen down.
+    // speed: pixels/second on screen.
+    window.pet = {
+      set: (h, s) => { targetHeading = h; targetSpeed = s; if (!headingInit) { heading = h; headingInit = true; } },
+      setFacing: () => { },                       // legacy no-op (rotation replaces mirroring)
+      setOpacity: o => { if (renderer) renderer.domElement.style.opacity = o; },
+      setState: name => { if (!model) { pending = name; return; } play(name); }
+    };
+
+    // Bounds of the REAL skinned vertices (Box3.setFromObject only sees the
+    // un-skinned geometry, which for this file is far from where the spider is drawn).
+    function skinnedBox(root) {
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3(), v = new THREE.Vector3();
+      root.traverse(o => {
+        if (!o.isSkinnedMesh) return;
+        o.skeleton.update();
+        const n = o.geometry.attributes.position.count;
+        for (let i = 0; i < n; i++) { o.boneTransform(i, v); v.applyMatrix4(o.matrixWorld); box.expandByPoint(v); }
+      });
+      return box;
+    }
+
+    function makeShadow() {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d'), grd = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+      grd.addColorStop(0, 'rgba(0,0,0,0.32)'); grd.addColorStop(0.5, 'rgba(0,0,0,0.14)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2; m.renderOrder = -1; return m;
+    }
+
+    function init() {
+      if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader === 'undefined') {
+        log('ERROR: three.js not loaded (no internet?)'); return;
+      }
+      clock = new THREE.Clock(); scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 60);
+      camera.up.set(0, 0, -1);                    // screen-up = away from you along the "floor"
+      camera.position.set(0, DIST * Math.sin(TILT), DIST * Math.cos(TILT));
+      camera.lookAt(0, 0, 0);
+
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, premultipliedAlpha: true });
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.setSize(SIZE, SIZE); renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+      renderer.setClearColor(0x000000, 0); document.body.appendChild(renderer.domElement);
+
+      scene.add(new THREE.HemisphereLight(0xfff4e6, 0x554433, 0.9));
+      const key = new THREE.DirectionalLight(0xfff0dd, 1.3); key.position.set(2, 8, 3); scene.add(key);
+
+      shadow = makeShadow(); shadow.visible = SHADOW; scene.add(shadow);
+      pivot = new THREE.Group(); scene.add(pivot);
+
+      new THREE.GLTFLoader().load(MODEL, gltf => {
+        model = gltf.scene;
+        model.traverse(c => {
+          if (!c.isMesh) return; c.frustumCulled = false;
+          (Array.isArray(c.material) ? c.material : [c.material]).forEach(mat => {
+            mat.side = THREE.DoubleSide; mat.transparent = false; mat.opacity = 1;
+            const img = mat.map && mat.map.image;
+            const texOK = !!(img && (img.width || img.videoWidth) > 0);
+            if (texOK) {
+              // keep the embedded texture; self-light it a bit so it never goes black
+              mat.color.setScalar(LIFT);
+              mat.emissiveMap = mat.map; mat.emissive.setRGB(0.32, 0.32, 0.32);
+              texInfo = 'tex ' + img.width + 'x' + img.height + ' OK';
+            } else {
+              // texture failed to load/decode: fall back to a plain tarantula brown
+              mat.map = null; mat.emissiveMap = null;
+              mat.color.set(0x33220f); mat.emissive.set(0x0f0905);
+              texInfo = 'TEXTURE MISSING (using brown)';
+            }
+            mat.needsUpdate = true;
+          });
+        });
+        model.rotation.set(ROT_X, ROT_Y, 0); pivot.add(model);
+
+        mixer = new THREE.AnimationMixer(model);
+        gltf.animations.forEach(a => { actions[a.name.toLowerCase()] = mixer.clipAction(a); });
+        const die = findAction('die');
+        if (die) { die.setLoop(THREE.LoopOnce, 1); die.clampWhenFinished = true; }
+
+        play(pending || 'walk'); mixer.update(0);
+        // measure with the pivot neutral: Python may already have sent a heading, and measuring
+        // in a rotated/scaled frame would put the spider far outside the window
+        pivot.rotation.set(0, 0, 0); pivot.scale.set(1, 1, 1); pivot.position.set(0, 0, 0);
+        pivot.updateMatrixWorld(true);
+        const box = skinnedBox(model);
+        const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z);
+        if (isFinite(maxDim) && maxDim > 0) {
+          model.position.sub(center);
+          fitScale = UNITS / maxDim;
+          pivot.scale.setScalar(fitScale);
+          pivot.rotation.y = -heading;
+          const groundY = (box.min.y - center.y) * fitScale;
+          shadow.position.y = groundY - 0.01;
+          shadow.scale.set(UNITS * 0.9, UNITS * 0.9, 1);
+        }
+        log('Clips: ' + Object.keys(actions).join(', ') + ' | ' + texInfo);
+        if (!DEBUG) setTimeout(() => dbg.style.display = 'none', 5000);
+      }, undefined, e => log('ERROR: ' + (e && e.message ? e.message : e)));
+      animate();
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.1);
+
+      // smooth turning toward the heading Python sends
+      heading += wrap(targetHeading - heading) * (1 - Math.exp(-dt * 14));
+      if (pivot) pivot.rotation.y = -heading;     // screen-down (+y) maps to world +z, so negate
+
+      // legs follow the real walking speed (no foot sliding)
+      speed += (targetSpeed - speed) * (1 - Math.exp(-dt * 8));
+      const pxPerUnit = SIZE / (2 * DIST * Math.tan(FOV * Math.PI / 360));
+      const refPx = STANCE_PER_SIZE * UNITS * pxPerUnit;         // px/s the clip was authored for
+      timeScale = clamp(speed / refPx, 0.25, 2.2);
+      const walk = findAction('walk');
+      if (walk && current === walk) walk.timeScale = timeScale;
+
+      if (mixer) mixer.update(dt);
+      renderer.render(scene, camera);
+    }
+    window.onload = init;
+  </script>
+</body>
+
+</html>
