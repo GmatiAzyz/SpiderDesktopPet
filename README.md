@@ -4,26 +4,6 @@
 
 Spider Desktop Pet is an interactive 3D desktop companion for Windows. A rigged tarantula wanders over the desktop, changes direction, pauses to rest, and responds to mouse interactions with animated states. The project combines a native Python window and desktop movement with a browser-based Three.js renderer.
 
-## Preview
-
-Add your own screenshots to the screenshots/ directory and update these placeholders.
-
-### Main desktop appearance
-
-![Spider Desktop Pet on the Windows desktop](screenshots/spider-desktop.png)
-
-### Autonomous movement
-
-![The spider moving across the desktop](screenshots/autonomous-movement.png)
-
-### Interactive animations
-
-![The spider responding to mouse interaction](screenshots/interactive-animations.png)
-
-### Technical implementation
-
-![The desktop window and 3D rendering implementation](screenshots/technical-implementation.png)
-
 ## Features
 
 - A 300 × 300 logical-pixel, frameless, transparent Qt tool window that stays above other windows.
