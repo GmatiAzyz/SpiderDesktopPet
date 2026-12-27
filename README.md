@@ -133,19 +133,3 @@ These are possible follow-up improvements, not current features:
 
 **Mohamed Aziz Gmati**
 
-## License
-
-No license file for the application was found in the project files. The application license therefore needs to be confirmed by the author before others are given permission to reuse, modify, or redistribute the application.
-
-The bundled spider.glb identifies its own CC BY 4.0 license in its glTF metadata; see [3D model attribution](#3d-model-attribution). That model license does not establish a license for the application code or other project files.
-
-## GitHub readiness audit
-
-Before making the repository public:
-
-- Confirm and add an application license if you want to grant reuse rights.
-- Review attribution and redistribution requirements for the Spider model and the bundled Three.js and GLTFLoader files.
-- Decide whether the CDN dependency is acceptable for users and document the expected network requirement.
-- Add real screenshots under screenshots/ to replace the preview placeholders.
-- Check the complete repository and its history for secrets, credentials, personal data, or files you do not intend to publish.
-
