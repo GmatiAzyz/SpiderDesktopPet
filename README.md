@@ -1,135 +1,144 @@
 # Spider Desktop Pet
 
-## Introduction
+**A small animated 3D tarantula that lives on your Windows desktop.**
 
-Spider Desktop Pet is an interactive 3D desktop companion for Windows. A rigged tarantula wanders over the desktop, changes direction, pauses to rest, and responds to mouse interactions with animated states. The project combines a native Python window and desktop movement with a browser-based Three.js renderer.
+Spider Desktop Pet is a native desktop companion built with Python and PySide6, with its animated 3D character rendered in an embedded Three.js scene. It wanders around the screen, pauses to rest, and reacts to mouse interactions.
 
 ## Features
 
-- A 300 × 300 logical-pixel, frameless, transparent Qt tool window that stays above other windows.
+- Frameless, transparent, always-on-top desktop window.
 - Random initial placement within the active screen's available geometry.
-- Autonomous walking with smoothly changing heading and speed, occasional direction changes, and turns toward the screen interior near its edges.
-- Walking speed selected between 55 and 105 pixels per second for each walking period.
-- Rest periods after walking; the spider uses its idle animation while resting.
-- Left-button dragging to move the pet. While held, it stops and uses the idle animation; releasing starts a new walk.
-- Double-click to play the rear animation, then resume walking after about 2.4 seconds.
-- Right-click to play the die animation and fade out, then reappear at a new random position after a delay.
+- Autonomous walking with smoothly changing heading and speed.
+- Occasional direction changes and turns toward the screen interior near display edges.
+- Idle/rest periods between walking periods.
+- Drag the pet with the left mouse button.
+- Double-click to trigger the rear animation.
+- Right-click to trigger the die animation, fade out, and respawn elsewhere.
 - Escape to quit when the pet window has keyboard focus.
 
-The model contains five clips: idle, walk, bite, rear, and die. The current Python interaction logic uses idle, walk, rear, and die; bite is present in the asset but is not triggered by the active application.
+The model contains idle, walk, bite, rear, and die animation clips. The active application currently uses idle, walk, rear, and die; the bite clip is present in the asset but is not triggered.
 
-## Technology stack
+## Preview
 
-- **Python** runs the desktop application, movement and behaviour state logic, and local static HTTP server.
-- **PySide6** provides the Qt application, transparent always-on-top window, embedded QWebEngineView, timers, and mouse-event bridge.
-- **JavaScript** runs in the embedded web page. The active page creates the scene, loads the model, advances its animation mixer, and renders frames.
-- **Three.js (r128)** supplies the 3D scene and WebGL renderer. In the active page, Three.js and its GLTFLoader are requested from public CDNs.
-- **WebGL** is used by Three.js to draw the transparent 3D canvas.
-- **GLB / glTF 2.0 model** stores the skinned tarantula, embedded image data, and animation clips.
+No screenshots or demonstration video are currently committed to this repository. Add a short GIF or video here when one is available.
 
-## Architecture
+## How it works
 
-The Python process starts a loopback-only HTTP server on an ephemeral port and opens web/index.html inside a transparent Qt WebEngine view. Python owns desktop movement and input. It sends state, heading, speed, and opacity updates to the page through runJavaScript; the page owns model loading, 3D orientation, animation playback, and canvas rendering.
+Python owns the desktop window, movement, and input behavior. It starts a loopback-only HTTP server on an ephemeral port and opens `web/index.html` in a transparent Qt WebEngine view.
 
-~~~mermaid
+The embedded page owns the Three.js scene, model loading, orientation, animation mixer, and rendering. Python sends state, heading, speed, and opacity updates to JavaScript through Qt WebEngine's `runJavaScript` bridge.
+
+```mermaid
 flowchart LR
-    User["Mouse / Escape"] --> View["PySide6 PetView<br/>transparent QWebEngineView"]
-    View -->|Qt signals| App["Python PetWindow<br/>movement and behaviour"]
-    App -->|runJavaScript: state, heading, speed, opacity| Page["web/index.html<br/>Three.js scene and animation"]
-    App -->|opens loopback URL| View
-    Server["Python PetServer<br/>127.0.0.1, ephemeral port"] -->|serves web page and spider.glb| View
-    Page -->|CDN requests for Three.js r128 and GLTFLoader| CDN["Public CDNs"]
-    Page -->|WebGL draw calls| Canvas["Transparent canvas in desktop window"]
-~~~
+  User[Mouse / Escape] --> View[PySide6 transparent view]
+  View -->|Qt signals| App[Python movement and behavior]
+  App -->|state, heading, speed, opacity| Page[Embedded Three.js page]
+  Server[Loopback HTTP server] -->|HTML and GLB| View
+  Page -->|CDN requests| CDN[Three.js and GLTFLoader]
+  Page --> WebGL[Transparent WebGL canvas]
+```
 
-PetView consumes the mouse events and emits Qt signals instead of forwarding those events to the web page. Python converts them into window dragging or state changes. The active page exposes window.pet.set(...), window.pet.setState(...), and window.pet.setOpacity(...) for those updates.
+## Technology
 
-## Project structure
+| Layer | Technology |
+| --- | --- |
+| Desktop application | Python |
+| Native window and input | PySide6 |
+| Embedded browser | Qt WebEngine |
+| 3D rendering | Three.js r128, WebGL |
+| Model and animation | GLB / glTF 2.0 |
+| Local asset delivery | Python HTTP server |
 
-~~~text
-SpiderDesktopPet/
-├── main.py              # Active entry point, window, movement, and interaction logic
-├── server.py            # Active loopback static HTTP server
-├── view.py              # Active transparent WebEngine view and mouse bridge
-├── run.bat              # Windows launcher
-├── requirements.txt     # Python dependency declaration
-├── spider.glb           # Tarantula model and animation clips
-├── index.html           # Alternate standalone experiment; not used by run.bat
-└── web/
-    ├── index.html       # Active browser rendering page
-    ├── pet.js           # Separate renderer implementation; not loaded by active page
-    ├── three.min.js     # Vendored Three.js; not loaded by active page
-    └── GLTFLoader.js    # Vendored loader; not loaded by active page
-~~~
-
-## Getting started
-
-### Prerequisites
+## Requirements
 
 - Windows.
-- Python installed and available as python in Command Prompt or PowerShell.
-- Internet access when launching the active application, because web/index.html loads Three.js r128 and GLTFLoader from CDNs.
-- The spider.glb file alongside main.py.
+- Python available as `python` in Command Prompt or PowerShell.
+- Internet access at launch, because the active page currently loads Three.js r128 and GLTFLoader from public CDNs.
+- The `spider.glb` model file in the project root.
 
-requirements.txt contains one dependency, PySide6. The project does not specify a Python version or pin a PySide6 version.
+The current `requirements.txt` declares PySide6. The repository does not pin a Python or PySide6 version.
 
-### Install and launch
+## Install and run
 
-From the project directory, install the declared Python dependency:
+Clone the repository:
 
-~~~powershell
+```bash
+git clone https://github.com/GmatiAzyz/SpiderDesktopPet.git
+cd SpiderDesktopPet
+```
+
+Install the dependency:
+
+```powershell
 python -m pip install -r requirements.txt
-~~~
+```
 
-Then launch using the included batch file:
+Launch using the included Windows batch file:
 
-~~~powershell
+```powershell
 .\run.bat
-~~~
+```
 
-The batch file sets QTWEBENGINE_CHROMIUM_FLAGS to request ANGLE with SwiftShader, enable WebGL, and configure Chromium logging. It then runs main.py with unbuffered Python output. If Python exits with an error, the batch file pauses so the console remains visible. On Windows, main.py checks for the SwiftShader flag and exits with an instruction to use run.bat if it is missing.
+Use `run.bat` rather than launching `main.py` directly. The batch file configures the Qt WebEngine Chromium graphics flags required by the current WebGL startup path, then starts Python with unbuffered output. If startup fails, the console remains open so the error can be inspected.
 
-The application serves its page and model from a local HTTP server bound to 127.0.0.1 on a dynamically selected port. No separate server setup is required. The browser libraries are not currently served locally: the active page requires its CDN requests to succeed.
+The application starts its own local HTTP server bound to `127.0.0.1` on a dynamically selected port. No separate server command is needed.
 
 ## Controls
 
 | Input | Action |
 | --- | --- |
-| Left-button press and drag | Pick up and move the pet; it stops and uses its idle animation while held. |
-| Left-button release | Resume autonomous walking. |
-| Double-click left button | Play the rear/threat display, then resume walking. |
-| Right-click | Play the death animation, fade out, and respawn elsewhere. |
-| Escape | Quit while the pet window has keyboard focus. |
+| Left mouse press and drag | Pick up and move the pet. It pauses and uses its idle animation while held. |
+| Left mouse release | Resume autonomous walking. |
+| Double-click left button | Play the rear animation, then resume walking. |
+| Right-click | Play the die animation, fade out, and respawn at a new position. |
+| Escape | Quit when the pet window has keyboard focus. |
+
+## Project structure
+
+```text
+SpiderDesktopPet/
+├── main.py              # Application entry point, movement, and behavior
+├── server.py            # Loopback static HTTP server
+├── view.py              # Transparent Qt WebEngine view and mouse bridge
+├── run.bat              # Windows launcher
+├── requirements.txt     # Python dependencies
+├── spider.glb           # 3D tarantula model and animation clips
+├── index.html           # Alternate standalone experiment; not used by run.bat
+└── web/
+    ├── index.html       # Active embedded 3D page
+    ├── pet.js           # Separate renderer implementation; not loaded by active page
+    ├── three.min.js     # Vendored Three.js; not loaded by active page
+    └── GLTFLoader.js    # Vendored loader; not loaded by active page
+```
 
 ## 3D model attribution
 
-The GLB asset metadata identifies the model as **“Tarantula animation”** by **hino** (Sketchfab profile: Slava251114). It lists the **Creative Commons Attribution 4.0 International (CC BY 4.0)** license.
+The GLB asset metadata identifies the model as **“Tarantula animation”** by **hino** (Sketchfab profile: Slava251114), under the **Creative Commons Attribution 4.0 International (CC BY 4.0)** license.
 
-- Model page: [Tarantula animation on Sketchfab](https://sketchfab.com/3d-models/tarantula-animation-bbce8db885ae40dbb635c42f2d16da8d)
-- Creator profile: [Slava251114 on Sketchfab](https://sketchfab.com/Slava251114)
+- Model: [Tarantula animation on Sketchfab](https://sketchfab.com/3d-models/tarantula-animation-bbce8db885ae40dbb635c42f2d16da8d)
+- Creator: [Slava251114](https://sketchfab.com/Slava251114)
 - License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
-The model is a third-party asset, not an original 3D asset by the application author. Preserve appropriate creator and license attribution when redistributing the model, and confirm the attribution format required for your intended use.
+The tarantula model is a third-party asset, not an original model created for this application. Preserve the required attribution and license information when redistributing it.
 
-## Technical challenges
+## Implementation notes
 
-- Keeping a frameless Qt window transparent while embedding a browser-based WebGL canvas requires transparent backgrounds in both the Qt view and the page.
-- The launcher configures Qt WebEngine's graphics backend before Python starts. This is part of the current startup path for WebGL rendering.
-- The desktop window and 3D scene use different coordinate systems. Python sends heading and speed to JavaScript, which rotates the model and adjusts the walking clip's playback rate.
-- Desktop movement and 3D animation run on separate timers. Python uses elapsed-time movement updates and sends changed values to the page; JavaScript advances the animation mixer and renders continuously.
-- The GLB contains a skinned mesh. The active renderer measures the skinned vertices to fit and place the animated model in its canvas.
+- The Qt window and embedded WebGL canvas both need transparent backgrounds for the desktop effect.
+- The launcher configures Qt WebEngine's graphics backend before Python starts.
+- Desktop movement and 3D animation use separate update loops. Python sends movement state to JavaScript, which adjusts model orientation and animation playback.
+- The model is skinned. The active renderer measures its animated vertices to fit and position it within the canvas.
 
-## Limitations and future improvements
+## Limitations and possible improvements
 
-These are possible follow-up improvements, not current features:
+These are future ideas, not current features:
 
-- Bundle or otherwise make the Three.js r128 and GLTFLoader dependencies available locally if offline startup is required.
-- Add screenshots and a short demonstration recording to the repository.
-- Document supported Python and PySide6 versions and verify startup on the intended range of Windows and graphics configurations.
-- Add automated checks for startup, controls, and model loading.
-- Consider exposing the existing movement and rendering configuration through a user-facing settings interface.
+- Bundle the active Three.js and GLTFLoader dependencies locally for offline startup.
+- Add screenshots and a short demo recording.
+- Document and test supported Python, PySide6, Windows, and graphics configurations.
+- Add automated checks for startup, mouse controls, and model loading.
+- Expose movement and rendering settings through a small preferences interface.
 
 ## Author
 
-**Mohamed Aziz Gmati**
-
+**Mohamed Aziz Gmati**  
+[GitHub](https://github.com/GmatiAzyz) · [Portfolio](https://github.com/GmatiAzyz/MyPortfolio)
